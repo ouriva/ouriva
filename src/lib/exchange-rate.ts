@@ -18,6 +18,10 @@ const FRANKFURTER_URL = "https://api.frankfurter.dev/v2";
 // keeps new rates consistent with the ones already stored on transactions.
 const RATE_PROVIDER = "ECB";
 
+// fetch() has no default timeout: a stalled connection would hold the
+// dashboard or an import open indefinitely. Covers the body read too.
+const RATE_TIMEOUT_MS = 5000;
+
 const cache = new Map<string, number>();
 
 /**
@@ -37,13 +41,21 @@ async function fetchRate(from: string, to: string, date?: string): Promise<numbe
 
   const label = `${date ?? "latest"} ${from}→${to}`;
 
-  const res = await fetch(url);
-  if (!res.ok) {
-    throw new Error(`Frankfurter API error ${res.status} for ${label}`);
+  let rate: unknown;
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(RATE_TIMEOUT_MS) });
+    if (!res.ok) {
+      throw new Error(`Frankfurter API error ${res.status} for ${label}`);
+    }
+    const json = await res.json();
+    rate = json?.rate;
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "TimeoutError") {
+      throw new Error(`Frankfurter API timed out after ${RATE_TIMEOUT_MS}ms for ${label}`);
+    }
+    throw err;
   }
 
-  const json = await res.json();
-  const rate: unknown = json?.rate;
   if (typeof rate !== "number" || !(rate > 0)) {
     throw new Error(`No rate in Frankfurter response for ${label}`);
   }
