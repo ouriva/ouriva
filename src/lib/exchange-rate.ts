@@ -1,16 +1,55 @@
 // Exchange Rate Utility
 // =====================
-// Wraps the Frankfurter API (api.frankfurter.app) — free, no API key,
-// European Central Bank data, ~33 currencies including EUR/USD/BRL.
+// Wraps the Frankfurter API v2 (api.frankfurter.dev) — free, no API key,
+// open source. We pin the ECB provider so every stored rate keeps the same
+// source: ~30 currencies including EUR/USD/BRL.
 //
 // Design:
 // - Module-level cache (Map) so bulk imports never hit the network twice
 //   for the same date + pair within a single request lifecycle.
-// - Frankfurter automatically returns the nearest available trading day
-//   when a weekend or public holiday is requested. No fallback needed here.
-// - fetchTodayRate uses "latest" endpoint for current dashboard aggregation.
+// - Frankfurter carries the last published rate forward when a weekend or
+//   public holiday is requested. No fallback needed here.
+// - fetchTodayRate omits the date to get the latest rate for current
+//   dashboard aggregation.
+
+const FRANKFURTER_URL = "https://api.frankfurter.dev/v2";
+
+// Without `providers`, v2 blends rates from 100+ central banks. Pinning ECB
+// keeps new rates consistent with the ones already stored on transactions.
+const RATE_PROVIDER = "ECB";
 
 const cache = new Map<string, number>();
+
+/**
+ * Fetch one rate from Frankfurter's single-pair endpoint:
+ *   GET /v2/rate/{from}/{to}?providers=ECB[&date=YYYY-MM-DD]
+ * which answers { date, base, quote, rate }.
+ *
+ * The URL is built with the URL API rather than a template string so the
+ * currency codes and date are always encoded and can't reshape the request.
+ */
+async function fetchRate(from: string, to: string, date?: string): Promise<number> {
+  const url = new URL(
+    `${FRANKFURTER_URL}/rate/${encodeURIComponent(from)}/${encodeURIComponent(to)}`
+  );
+  url.searchParams.set("providers", RATE_PROVIDER);
+  if (date) url.searchParams.set("date", date);
+
+  const label = `${date ?? "latest"} ${from}→${to}`;
+
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`Frankfurter API error ${res.status} for ${label}`);
+  }
+
+  const json = await res.json();
+  const rate: unknown = json?.rate;
+  if (typeof rate !== "number" || !(rate > 0)) {
+    throw new Error(`No rate in Frankfurter response for ${label}`);
+  }
+
+  return rate;
+}
 
 /**
  * Fetch a historical exchange rate for a specific date.
@@ -35,21 +74,7 @@ export async function fetchExchangeRate(
   const cacheKey = `${dateStr}:${from}:${to}`;
   if (cache.has(cacheKey)) return cache.get(cacheKey)!;
 
-  const res = await fetch(
-    `https://api.frankfurter.app/${dateStr}?from=${from}&to=${to}`
-  );
-  if (!res.ok) {
-    throw new Error(
-      `Frankfurter API error ${res.status} for ${dateStr} ${from}→${to}`
-    );
-  }
-
-  const json = await res.json();
-  const rate: number = json.rates?.[to];
-  if (rate === undefined) {
-    throw new Error(`No rate for ${to} in Frankfurter response on ${dateStr}`);
-  }
-
+  const rate = await fetchRate(from, to, dateStr);
   cache.set(cacheKey, rate);
   return rate;
 }
@@ -63,19 +88,7 @@ export async function fetchTodayRate(from: string, to: string): Promise<number> 
   const cacheKey = `latest:${from}:${to}`;
   if (cache.has(cacheKey)) return cache.get(cacheKey)!;
 
-  const res = await fetch(
-    `https://api.frankfurter.app/latest?from=${from}&to=${to}`
-  );
-  if (!res.ok) {
-    throw new Error(`Frankfurter API error ${res.status} for latest ${from}→${to}`);
-  }
-
-  const json = await res.json();
-  const rate: number = json.rates?.[to];
-  if (rate === undefined) {
-    throw new Error(`No rate for ${to} in Frankfurter latest response`);
-  }
-
+  const rate = await fetchRate(from, to);
   cache.set(cacheKey, rate);
   return rate;
 }
