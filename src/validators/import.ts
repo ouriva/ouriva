@@ -58,7 +58,7 @@ export const importTransactionSchema = z.object({
   description: z.string().optional(),
   friendlyName: z.string().max(255).optional(),
   notes: z.string().max(1000).optional(),
-  date: z.string(), // ISO date string, parsed server-side
+  date: z.iso.date(), // YYYY-MM-DD, as normalised by the review step
   fromAccountId: z.uuid(),
   categoryId: categoryIdSchema.optional(),
   importRef: z.string(),
