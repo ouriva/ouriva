@@ -6,7 +6,9 @@
 //
 // Design:
 // - Module-level cache (Map) so bulk imports never hit the network twice
-//   for the same date + pair within a single request lifecycle.
+//   for the same date + pair. It lives as long as the server process, so
+//   only settled rates (dates before today) are kept forever; "latest" and
+//   today's rate expire after an hour because ECB publishes once a day.
 // - Frankfurter carries the last published rate forward when a weekend or
 //   public holiday is requested. No fallback needed here.
 // - fetchTodayRate omits the date to get the latest rate for current
@@ -22,7 +24,25 @@ const RATE_PROVIDER = "ECB";
 // dashboard or an import open indefinitely. Covers the body read too.
 const RATE_TIMEOUT_MS = 5000;
 
-const cache = new Map<string, number>();
+const UNSETTLED_TTL_MS = 60 * 60 * 1000;
+
+type CacheEntry = { rate: number; expiresAt: number };
+const cache = new Map<string, CacheEntry>();
+
+function getCached(key: string): number | undefined {
+  const entry = cache.get(key);
+  if (!entry) return undefined;
+  if (entry.expiresAt <= Date.now()) {
+    cache.delete(key);
+    return undefined;
+  }
+  return entry.rate;
+}
+
+function setCached(key: string, rate: number, settled: boolean) {
+  const expiresAt = settled ? Infinity : Date.now() + UNSETTLED_TTL_MS;
+  cache.set(key, { rate, expiresAt });
+}
 
 /**
  * Fetch one rate from Frankfurter's single-pair endpoint:
@@ -84,10 +104,14 @@ export async function fetchExchangeRate(
     typeof date === "string" ? date : date.toISOString().slice(0, 10);
 
   const cacheKey = `${dateStr}:${from}:${to}`;
-  if (cache.has(cacheKey)) return cache.get(cacheKey)!;
+  const cached = getCached(cacheKey);
+  if (cached !== undefined) return cached;
 
   const rate = await fetchRate(from, to, dateStr);
-  cache.set(cacheKey, rate);
+  // Today's rate may not be published yet (Frankfurter carries yesterday's
+  // forward), so only earlier dates are safe to keep for good.
+  const todayStr = new Date().toISOString().slice(0, 10);
+  setCached(cacheKey, rate, dateStr < todayStr);
   return rate;
 }
 
@@ -98,10 +122,11 @@ export async function fetchTodayRate(from: string, to: string): Promise<number> 
   if (from === to) return 1;
 
   const cacheKey = `latest:${from}:${to}`;
-  if (cache.has(cacheKey)) return cache.get(cacheKey)!;
+  const cached = getCached(cacheKey);
+  if (cached !== undefined) return cached;
 
   const rate = await fetchRate(from, to);
-  cache.set(cacheKey, rate);
+  setCached(cacheKey, rate, false);
   return rate;
 }
 
