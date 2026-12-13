@@ -95,7 +95,8 @@
     "editTitle": "Editar Transação",
     "duplicateAriaLabel": "Duplicar transação",
     "exportButton": "Exportar CSV",
-    "exportAriaLabel": "Exportar transações como CSV"
+    "exportAriaLabel": "Exportar transações como CSV",
+    "rateUnavailableNote": "Taxa de câmbio indisponível: não foi possível contactar o serviço de câmbio ao guardar. Edite e guarde novamente para a obter, ou introduza a taxa manualmente."
   },
   "transactionForm": {
     "typeLabel": "Tipo",

@@ -11,7 +11,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod/v4";
 import { prisma } from "@/lib/prisma";
 import { updateTransactionSchema } from "@/validators/transaction";
-import { resolveExchangeRateFields } from "@/lib/resolve-exchange-rate";
+import {
+  resolveExchangeRateFields,
+  getRateUnavailableNote,
+  appendRateUnavailableNote,
+} from "@/lib/resolve-exchange-rate";
 
 // The include object is reused across GET and PUT to ensure
 // consistent response shape. Splits are included so the form
@@ -108,12 +112,20 @@ export async function PUT(
     const effectiveAmount = data.amount ?? Number(existing.amount);
     const effectiveDate = data.date ?? existing.date;
 
-    const rateFields = await resolveExchangeRateFields(
+    const { rateUnavailable, ...rateFields } = await resolveExchangeRateFields(
       effectiveAccountId,
       effectiveAmount,
       effectiveDate,
       data.exchangeRate
     );
+
+    // Saved without a rate: flag it for review and say why in the notes.
+    // undefined leaves a field unchanged, so the note goes onto the existing
+    // notes when this update doesn't send any.
+    const notes = rateUnavailable
+      ? appendRateUnavailableNote(data.notes ?? existing.notes, await getRateUnavailableNote())
+      : data.notes;
+    const needsReview = rateUnavailable || data.needsReview;
 
     let transaction;
 
@@ -134,11 +146,11 @@ export async function PUT(
             amount: data.amount,
             description: data.description,
             friendlyName: data.friendlyName,
-            notes: data.notes,
+            notes,
             date: data.date,
             fromAccountId: data.fromAccountId,
             categoryId: null,
-            needsReview: data.needsReview,
+            needsReview,
             ...rateFields,
           },
         });
@@ -175,11 +187,11 @@ export async function PUT(
             amount: data.amount,
             description: data.description,
             friendlyName: data.friendlyName,
-            notes: data.notes,
+            notes,
             date: data.date,
             fromAccountId: data.fromAccountId,
             categoryId: data.categoryId ?? undefined,
-            needsReview: data.needsReview,
+            needsReview,
             ...rateFields,
           },
           include: transactionInclude,

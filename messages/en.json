@@ -95,7 +95,8 @@
     "editTitle": "Edit Transaction",
     "duplicateAriaLabel": "Duplicate transaction",
     "exportButton": "Export CSV",
-    "exportAriaLabel": "Export transactions as CSV"
+    "exportAriaLabel": "Export transactions as CSV",
+    "rateUnavailableNote": "Exchange rate unavailable: the rate service couldn't be reached when this was saved. Edit and save again to fetch it, or enter the rate manually."
   },
   "transactionForm": {
     "typeLabel": "Type",
