@@ -11,6 +11,42 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [1.43.2] — 2026-12-13
+
+### Security
+- Next.js 16.5.1 fixes the remaining Next.js advisories (none affected
+  Ouriva's features, but Next.js refused to build on 16.4.3)
+- The Docker image moves to Node 26.15.0, which fixes 25 Node.js
+  findings (24 high, 1 critical); fflate is updated for a high-severity
+  finding in Excel import
+- npm audit is clean: cross-spawn, effect (used by the Prisma CLI) and
+  minimatch are forced to patched versions
+- Exchange-rate requests are built safely from currency codes and
+  dates, and rate lookup errors can no longer inject lines into the
+  server log
+
+### Fixed
+- Exchange rates come from Frankfurter's current API
+  (`api.frankfurter.dev`, v2) instead of its deprecated v1 paths, still
+  using European Central Bank rates
+- When the rate service can't be reached, adding, editing or importing
+  a foreign-currency transaction no longer fails: it is saved without a
+  rate, flagged for review, and given a note explaining how to add the
+  rate. One failed lookup no longer aborts a whole import
+- Rate lookups give up after 5 seconds, so an unresponsive rate service
+  can't hang the dashboard or a save
+- The dashboard's exchange rate refreshes hourly instead of staying
+  fixed until the server restarts
+- An import row with an unreadable date is rejected with a validation
+  error instead of a server error
+
+### Changed
+- Currency codes must be three letters
+- Dependency updates: next-intl, radix-ui, recharts, react-hook-form,
+  lucide-react and other minor and patch versions
+
+---
+
 ## [1.43.1] — 2026-11-02
 
 ### Security
