@@ -16,6 +16,7 @@ import { z } from "zod/v4";
 import { executeImportSchema } from "@/validators/import";
 import { getDefaultCurrency } from "@/lib/default-currency";
 import { fetchExchangeRate, applyExchangeRate } from "@/lib/exchange-rate";
+import { getRateUnavailableNote, appendRateUnavailableNote } from "@/lib/resolve-exchange-rate";
 
 export async function POST(request: NextRequest) {
   try {
@@ -54,15 +55,30 @@ export async function POST(request: NextRequest) {
       transactions.map(async (t) => {
         const accountCode = accountCurrencyMap.get(t.fromAccountId) ?? null;
         if (!defaultCode || !accountCode || accountCode === defaultCode) {
-          return { exchangeRate: null, baseCurrencyAmount: null };
+          return { exchangeRate: null, baseCurrencyAmount: null, rateUnavailable: false };
         }
-        const rate = t.exchangeRate ?? await fetchExchangeRate(t.date, accountCode, defaultCode);
+        let rate = t.exchangeRate;
+        if (rate === undefined) {
+          try {
+            rate = await fetchExchangeRate(t.date, accountCode, defaultCode);
+          } catch (error) {
+            // Import the row without a rate rather than failing the whole
+            // batch; it is flagged for review below.
+            console.error("Exchange rate lookup failed, importing without a rate:", error);
+            return { exchangeRate: null, baseCurrencyAmount: null, rateUnavailable: true };
+          }
+        }
         return {
           exchangeRate: rate,
           baseCurrencyAmount: applyExchangeRate(Number(t.amount), rate),
+          rateUnavailable: false,
         };
       })
     );
+
+    const rateUnavailableNote = ratesByIndex.some((r) => r.rateUnavailable)
+      ? await getRateUnavailableNote()
+      : "";
 
     // Bulk create using $transaction for atomicity.
     const result = await prisma.$transaction(async (tx) => {
@@ -72,12 +88,14 @@ export async function POST(request: NextRequest) {
           amount: t.amount,
           description: t.description || null,
           friendlyName: t.friendlyName || null,
-          notes: t.notes || null,
+          notes: ratesByIndex[i].rateUnavailable
+            ? appendRateUnavailableNote(t.notes, rateUnavailableNote)
+            : t.notes || null,
           date: new Date(t.date),
           fromAccountId: t.fromAccountId,
           categoryId: t.categoryId || null,
           importRef: t.importRef,
-          needsReview: t.needsReview ?? false,
+          needsReview: ratesByIndex[i].rateUnavailable || (t.needsReview ?? false),
           exchangeRate: ratesByIndex[i].exchangeRate,
           baseCurrencyAmount: ratesByIndex[i].baseCurrencyAmount,
         })),

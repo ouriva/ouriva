@@ -8,6 +8,7 @@ export const createCurrencySchema = z.object({
     .string()
     .min(3, { message: "Currency code must be 3 characters" })
     .max(3, { message: "Currency code must be 3 characters" })
+    .regex(/^[A-Za-z]{3}$/, { message: "Currency code must be 3 letters" })
     .toUpperCase(),
   name: z.string().min(1, { message: "Name is required" }).max(100),
   symbol: z.string().min(1, { message: "Symbol is required" }).max(5),

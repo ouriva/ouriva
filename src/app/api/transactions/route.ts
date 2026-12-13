@@ -17,7 +17,11 @@ import {
   transactionQuerySchema,
 } from "@/validators/transaction";
 import { Prisma } from "@/generated/prisma/client";
-import { resolveExchangeRateFields } from "@/lib/resolve-exchange-rate";
+import {
+  resolveExchangeRateFields,
+  getRateUnavailableNote,
+  appendRateUnavailableNote,
+} from "@/lib/resolve-exchange-rate";
 
 // Shared include — used by both findMany and the POST response.
 // Including splits lets the client render the split badge and categories
@@ -189,12 +193,18 @@ export async function POST(request: NextRequest) {
     const hasSplits = data.splits && data.splits.length >= 2;
 
     // Resolve exchange rate before the DB write so network errors surface cleanly.
-    const rateFields = await resolveExchangeRateFields(
+    const { rateUnavailable, ...rateFields } = await resolveExchangeRateFields(
       data.fromAccountId,
       data.amount,
       data.date,
       data.exchangeRate
     );
+
+    // Saved without a rate: flag it for review and say why in the notes.
+    const notes = rateUnavailable
+      ? appendRateUnavailableNote(data.notes, await getRateUnavailableNote())
+      : data.notes;
+    const needsReview = rateUnavailable || (data.needsReview ?? false);
 
     let transaction;
 
@@ -209,11 +219,11 @@ export async function POST(request: NextRequest) {
             amount: data.amount,
             description: data.description,
             friendlyName: data.friendlyName,
-            notes: data.notes,
+            notes,
             date: data.date,
             fromAccountId: data.fromAccountId,
             categoryId: null,
-            needsReview: data.needsReview ?? false,
+            needsReview,
             ...rateFields,
           },
         });
@@ -244,11 +254,11 @@ export async function POST(request: NextRequest) {
           amount: data.amount,
           description: data.description,
           friendlyName: data.friendlyName,
-          notes: data.notes,
+          notes,
           date: data.date,
           fromAccountId: data.fromAccountId,
           categoryId: data.categoryId ?? undefined,
-          needsReview: data.needsReview ?? false,
+          needsReview,
           ...rateFields,
         },
         include: transactionInclude,
