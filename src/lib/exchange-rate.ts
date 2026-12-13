@@ -59,7 +59,9 @@ async function fetchRate(from: string, to: string, date?: string): Promise<numbe
   url.searchParams.set("providers", RATE_PROVIDER);
   if (date) url.searchParams.set("date", date);
 
-  const label = `${date ?? "latest"} ${from}→${to}`;
+  // The label ends up in error messages that callers log. Strip line breaks
+  // so a crafted code or date can't forge extra log lines.
+  const label = `${date ?? "latest"} ${from}→${to}`.replace(/[\r\n]/g, "");
 
   let rate: unknown;
   try {
