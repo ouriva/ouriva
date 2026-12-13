@@ -704,6 +704,8 @@ model Transaction {
 
 **`needsReview`** — A boolean flag for marking transactions that need attention later (pending refunds, split bills waiting for payback, suspicious charges). Defaults to `false`. Can be set during manual creation, editing, or import. The transaction list has a filter to show only flagged items, and transaction cards show an orange "Review" indicator when flagged.
 
+**`exchangeRate` / `baseCurrencyAmount`** — Set when the account's currency differs from the default currency. A rate the user enters is used as-is; otherwise `resolveExchangeRateFields` (`src/lib/resolve-exchange-rate.ts`) looks up the ECB rate for the transaction date from Frankfurter (`api.frankfurter.dev/v2/rate/{from}/{to}?providers=ECB`), with a 5-second timeout. If the lookup fails, the transaction is still saved (manual create/edit and import alike) with both fields empty, `needsReview` set, and a note appended explaining that the rate couldn't be fetched — saving again with the rate field empty retries the lookup. Stored rates are never reused as a fallback: they don't record their target currency, and changing the default currency doesn't recalculate them.
+
 **`@db.Date`** — Stores only the date (2026-01-15), not the full timestamp. Budget tracking doesn't need time precision.
 
 **Indexes** — Transaction has 4 indexes (date, type, fromAccountId, categoryId) because it's the most-queried table. Every summary, balance, and budget comparison queries transactions with filters.
